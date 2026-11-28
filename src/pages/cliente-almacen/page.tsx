@@ -87,6 +87,7 @@ import { printPaymentInvoice } from "@/components/invoice-printer"
 import type { SaveClientInvoiceOptions } from "@/lib/invoice-storage"
 import {
   allocatePaymentToInvoices,
+  allocateCreditPendingAcrossItems,
   formatSaleCreatedDateTime,
   getFirstCreatedPendingSale,
   getSaleCreditPendingAmount,
@@ -2317,7 +2318,16 @@ export default function CustomersPage() {
                 },
               ]
 
-          return backupItems.map((item) => {
+          const itemAmounts = backupItems.map((item) => {
+            const quantity = Number(item.quantity ?? 0)
+            const unitPrice = Number(item.customPrice ?? item.sellPrice ?? 0)
+            return Math.round(quantity * unitPrice * 100) / 100
+          })
+          const pendingByItem = reportType === "customer"
+            ? allocateCreditPendingAcrossItems(getSaleCreditPendingAmount(sale), itemAmounts)
+            : itemAmounts
+
+          return backupItems.map((item, index) => {
             const quantity = Number(item.quantity ?? 0)
             const unitPrice = Number(item.customPrice ?? item.sellPrice ?? 0)
 
@@ -2327,7 +2337,7 @@ export default function CustomersPage() {
               product: item.name || "Producto sin nombre",
               quantity,
               price: unitPrice,
-              total: Math.round((quantity * unitPrice) * 100) / 100,
+              total: pendingByItem[index],
               status: sale.status,
             }
           })
@@ -2346,6 +2356,7 @@ export default function CustomersPage() {
           customerName: reportType === "customer" ? currentCustomer?.name : undefined,
           periodLabel,
           reportTitle,
+          totalLabel: reportType === "customer" ? "Saldo pendiente" : undefined,
         }, formatCurrency)
 
         if (action === "download") {

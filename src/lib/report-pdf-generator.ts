@@ -16,6 +16,7 @@ interface ReportConfig {
   customerName?: string
   periodLabel: string
   reportTitle?: string
+  totalLabel?: string
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -85,7 +86,7 @@ export async function generateSalesReportPDF(
     total: {
       x: margin + 142,
       width: 28,
-      label: "Total",
+      label: config.totalLabel || "Total",
     },
 
     status: {

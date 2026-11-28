@@ -24,6 +24,27 @@ export const getSaleCreditPendingAmount = (
   return 0
 }
 
+/** Distribuye el saldo pendiente de una venta entre sus líneas de productos. */
+export const allocateCreditPendingAcrossItems = (pendingAmount: number, itemAmounts: number[]): number[] => {
+  if (itemAmounts.length === 0) return []
+
+  const cents = Math.round(Math.max(0, Number(pendingAmount) || 0) * 100)
+  const weights = itemAmounts.map((amount) => Math.max(0, Number(amount) || 0))
+  const weightTotal = weights.reduce((sum, amount) => sum + amount, 0)
+  if (weightTotal <= 0) return weights.map((_, index) => index === weights.length - 1 ? cents / 100 : 0)
+
+  const exactShares = weights.map((weight) => cents * weight / weightTotal)
+  const allocations = exactShares.map(Math.floor)
+  let centsLeft = cents - allocations.reduce((sum, amount) => sum + amount, 0)
+  const remainderOrder = exactShares
+    .map((share, index) => ({ index, remainder: share - allocations[index] }))
+    .sort((a, b) => b.remainder - a.remainder)
+  for (let index = 0; index < centsLeft; index += 1) {
+    allocations[remainderOrder[index % remainderOrder.length].index] += 1
+  }
+  return allocations.map((amount) => amount / 100)
+}
+
 export const isSaleWithCreditDebt = (
   sale: Pick<Sale, "total" | "amountPaid" | "paymentMethod" | "status">,
 ) => getSaleCreditPendingAmount(sale) > 0

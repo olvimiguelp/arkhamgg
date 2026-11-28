@@ -81,6 +81,7 @@ import { Pagado } from "@/components/pagado"
 import { FacturaPagada } from "@/components/factura-pagada"
 import {
   allocatePaymentToInvoices,
+  allocateCreditPendingAcrossItems,
   formatSaleCreatedDateTime,
   getFirstCreatedPendingSale,
   getSaleCreditPendingAmount,
@@ -1443,7 +1444,17 @@ export default function CustomersPage() {
                   },
                 ]
 
-          return backupItems.map((item) => {
+          const itemAmounts = backupItems.map((item) => {
+            const quantity = Number(item.quantity ?? 0)
+            const unitPrice = Number(item.customPrice ?? item.sellPrice ?? 0)
+            return Math.round(quantity * unitPrice * 100) / 100
+          })
+          const pendingByItem = allocateCreditPendingAcrossItems(
+            getSaleCreditPendingAmount(sale),
+            itemAmounts,
+          )
+
+          return backupItems.map((item, index) => {
             const quantity = Number(item.quantity ?? 0)
             const unitPrice = Number(item.customPrice ?? item.sellPrice ?? 0)
 
@@ -1453,7 +1464,7 @@ export default function CustomersPage() {
               product: item.name || "Producto sin nombre",
               quantity,
               price: unitPrice,
-              total: Math.round(quantity * unitPrice * 100) / 100,
+              total: pendingByItem[index],
               status: sale.status,
             }
           })
@@ -1475,6 +1486,7 @@ export default function CustomersPage() {
           customerName: currentCustomer.name,
           periodLabel,
           reportTitle,
+          totalLabel: "Saldo pendiente",
         },
         formatCurrency,
       )
