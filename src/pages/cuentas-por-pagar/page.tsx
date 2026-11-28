@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -89,7 +90,7 @@ export default function CuentasPorPagarPage() {
   const [paymentSupplierId, setPaymentSupplierId] = useState("");
   const [selectedAccountPayable, setSelectedAccountPayable] =
     useState<AccountPayable | null>(null);
-  const [accountPaymentAmount, setAccountPaymentAmount] = useState(0);
+  const [accountPaymentAmount, setAccountPaymentAmount] = useState("");
   const [accountPaymentMethod, setAccountPaymentMethod] = useState<
     "cash" | "card" | "transfer"
   >("cash");
@@ -315,9 +316,7 @@ export default function CuentasPorPagarPage() {
     const account = accountsPayable.find((item) => item.id === accountId);
     if (!account) return;
     setSelectedAccountPayable(account);
-    setAccountPaymentAmount(
-      Math.max(0, account.totalAmount - account.amountPaid),
-    );
+    setAccountPaymentAmount("");
     setAccountPaymentMethod("cash");
     setAccountPaymentDate(new Date().toISOString().slice(0, 10));
     setAccountPaymentFromCash(true);
@@ -336,14 +335,17 @@ export default function CuentasPorPagarPage() {
   const saveAccountPayment = async () => {
     const editingPayment = editingPaymentId ? accountPaymentHistory.find((payment) => payment.id === editingPaymentId) : undefined;
     const maximumAmount = selectedAccountPayable ? selectedAccountPayable.totalAmount - selectedAccountPayable.amountPaid + (editingPayment?.amount || 0) : 0;
+    const amount = Number(accountPaymentAmount);
     if (
       !selectedAccountPayable ||
-      accountPaymentAmount <= 0 ||
-      accountPaymentAmount > maximumAmount
+      !accountPaymentAmount.trim() ||
+      !Number.isFinite(amount) ||
+      amount <= 0 ||
+      amount > maximumAmount
     ) {
       toast({
         title: "Abono inválido",
-        description: "El monto debe estar entre 0 y el balance pendiente.",
+        description: "El monto debe ser mayor que cero y no superar el balance pendiente.",
         variant: "destructive",
       });
       return;
@@ -355,14 +357,14 @@ export default function CuentasPorPagarPage() {
         .join(" · ");
       const paymentMethod = accountPaymentFromCash ? "cash" : accountPaymentMethod;
       if (editingPaymentId) {
-        await updateAccountPayablePayment(editingPaymentId, selectedAccountPayable.id, accountPaymentAmount, paymentMethod, note || undefined);
+        await updateAccountPayablePayment(editingPaymentId, selectedAccountPayable.id, amount, paymentMethod, note || undefined);
       } else {
-        await addAccountPayablePayment(selectedAccountPayable.id, accountPaymentAmount, paymentMethod, note || undefined);
+        await addAccountPayablePayment(selectedAccountPayable.id, amount, paymentMethod, note || undefined);
       }
       const nextAmountPaid =
         selectedAccountPayable.amountPaid -
         (editingPayment?.amount || 0) +
-        accountPaymentAmount;
+        amount;
       const nextStatus: AccountPayable["status"] =
         nextAmountPaid >= selectedAccountPayable.totalAmount
           ? "pagado"
@@ -374,9 +376,7 @@ export default function CuentasPorPagarPage() {
         amountPaid: nextAmountPaid,
         status: nextStatus,
       });
-      setAccountPaymentAmount(
-        Math.max(0, selectedAccountPayable.totalAmount - nextAmountPaid),
-      );
+      setAccountPaymentAmount("");
       let historyError: unknown;
       try {
         await loadAccountPaymentHistory(selectedAccountPayable.id);
@@ -404,7 +404,7 @@ export default function CuentasPorPagarPage() {
 
   const editAccountPayment = (payment: AccountPaymentHistory) => {
     setEditingPaymentId(payment.id);
-    setAccountPaymentAmount(payment.amount);
+    setAccountPaymentAmount(String(payment.amount));
     setAccountPaymentMethod(payment.paymentMethod);
     setAccountPaymentFromCash(payment.paymentMethod === "cash");
     const [date, ...noteParts] = (payment.note || "").split(" · ");
@@ -427,9 +427,7 @@ export default function CuentasPorPagarPage() {
               ? "parcial"
               : "pendiente",
       });
-      setAccountPaymentAmount(
-        Math.max(0, selectedAccountPayable.totalAmount - nextAmountPaid),
-      );
+      setAccountPaymentAmount("");
       let historyError: unknown;
       try {
         await loadAccountPaymentHistory(selectedAccountPayable.id);
@@ -699,6 +697,7 @@ export default function CuentasPorPagarPage() {
         <DialogContent className="h-[75vh] max-h-[90vh] w-[75vw] max-w-5xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Nueva cuenta por pagar</DialogTitle>
+            <DialogDescription>Registra un gasto pendiente de pago.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
@@ -887,6 +886,9 @@ export default function CuentasPorPagarPage() {
               {selectedAccountPayable?.supplierName || "Proveedor ad-hoc"} —{" "}
               {selectedAccountPayable?.concept}
             </DialogTitle>
+            <DialogDescription>
+              Consulta el balance y registra o revisa los abonos de esta cuenta.
+            </DialogDescription>
           </DialogHeader>
           {selectedAccountPayable && (
             <div className="space-y-5">
@@ -1013,9 +1015,7 @@ export default function CuentasPorPagarPage() {
                     min="0"
                     max={maximumAmount}
                     value={accountPaymentAmount}
-                    onChange={(event) =>
-                      setAccountPaymentAmount(Number(event.target.value))
-                    }
+                    onChange={(event) => setAccountPaymentAmount(event.target.value)}
                   />
                 </div>
                 <div>
@@ -1110,6 +1110,7 @@ export default function CuentasPorPagarPage() {
         <DialogContent className="max-h-[80vh] w-[85vw] max-w-[85vw] overflow-y-auto sm:max-w-[85vw]">
           <DialogHeader>
             <DialogTitle>Facturas de {supplierHistory?.supplier}</DialogTitle>
+            <DialogDescription>Detalle de las facturas y sus balances pendientes.</DialogDescription>
           </DialogHeader>
           <div className="overflow-x-auto rounded-xl border">
             <Table className="min-w-[760px]">

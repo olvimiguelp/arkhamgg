@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react"
+import { useLocation, useNavigate } from "react-router-dom"
 import {
   AlertTriangle,
   Boxes,
@@ -56,6 +57,7 @@ import {
 } from "@/lib/almacen"
 import { normalizeInventorySourceTable, sameSaleItemSource } from "@/lib/transaction-classification"
 import { useHideOutOfStock } from "@/hooks/use-hide-out-of-stock"
+import type { ProductDraft } from "@/lib/product-draft"
 import {
   deleteProductImageFromStorage,
   isProductImagePairOptimized,
@@ -150,14 +152,26 @@ const getSaleInvoiceName = (sale: Pick<Sale, "items">) => {
   return `${names[0]} +${names.length - 1}`
 }
 
-export default function AlmacenPage() {
+type AlmacenPageProps = {
+  createDialogOnly?: boolean
+  onCreateDialogClose?: () => void
+  onCreateProductDraft?: (draft: ProductDraft) => void
+}
+
+export default function AlmacenPage({
+  createDialogOnly = false,
+  onCreateDialogClose,
+  onCreateProductDraft,
+}: AlmacenPageProps = {}) {
+  const location = useLocation()
+  const navigate = useNavigate()
   const { hideOutOfStock, toggleHideOutOfStock } = useHideOutOfStock()
   const { products, sales, suppliers, addProduct, updateProduct, deleteProduct, loadMoreProducts, setOnDialogOpen, employees, currentUser } = useStore()
   const { toast } = useToast()
 
   const [searchTerm, setSearchTerm] = useState("")
   const [filterCategory, setFilterCategory] = useState<string>("all")
-  const [isDialogOpen, setIsDialogOpen] = useState(false)
+  const [isDialogOpen, setIsDialogOpen] = useState(createDialogOnly)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [stockProduct, setStockProduct] = useState<Product | null>(null)
@@ -185,6 +199,10 @@ export default function AlmacenPage() {
   const canAddProducts = currentUser?.role === "admin" || Boolean(employeePermissions?.canAdd)
   const canEditProducts = currentUser?.role === "admin" || Boolean(employeePermissions?.canEdit)
   const canDeleteProducts = currentUser?.role === "admin" || Boolean(employeePermissions?.canDelete)
+
+  useEffect(() => {
+    if (createDialogOnly && !isDialogOpen && !labelProduct) onCreateDialogClose?.()
+  }, [createDialogOnly, isDialogOpen, labelProduct, onCreateDialogClose])
 
   const almacenProducts = products
     .filter((product) => {
@@ -415,9 +433,18 @@ export default function AlmacenPage() {
   }, [canAddProducts, resetForm, toast])
 
   useEffect(() => {
+    if (createDialogOnly) return
     setOnDialogOpen(openDialog)
     return () => setOnDialogOpen(() => { })
-  }, [openDialog, setOnDialogOpen])
+  }, [createDialogOnly, openDialog, setOnDialogOpen])
+
+  useEffect(() => {
+    if (createDialogOnly) return
+    if ((location.state as { openCreate?: boolean } | null)?.openCreate) {
+      openDialog()
+      navigate(location.pathname, { replace: true, state: null })
+    }
+  }, [createDialogOnly, location.pathname, location.state, navigate, openDialog])
 
   const handleInputChange = (field: keyof FormState, value: string) => {
     const normalizedValue = field === "boxNumber" ? value.replace(/\D/g, "") : value
@@ -727,6 +754,35 @@ export default function AlmacenPage() {
         description: "La caja debe ser numerica y mayor que cero.",
         variant: "destructive",
       })
+      return
+    }
+
+    if (createDialogOnly) {
+      if (!onCreateProductDraft) {
+        toast({ title: "No se pudo agregar", description: "No está disponible la lista de compra.", variant: "destructive" })
+        return
+      }
+
+      onCreateProductDraft({
+        sourceTable: "armacen",
+        sku: resolvedSku,
+        name: trimmedName,
+        category: resolvedCategory,
+        boxNumber: normalizedBoxNumber,
+        stock,
+        minStock: Number.isInteger(minStock) ? minStock : 0,
+        buyPrice,
+        wholesalePrice: sellPrice,
+        sellPrice,
+        minimumSellPrice: 0,
+        supplier: formData.supplier,
+        imei: normalizedImei || undefined,
+        imageUrl: selectedSharedImage?.imageUrl,
+        imageThumbnailUrl: selectedSharedImage?.imageThumbnailUrl,
+        imageFile: imageFile || undefined,
+      })
+      resetForm()
+      setIsDialogOpen(false)
       return
     }
 
@@ -1054,7 +1110,7 @@ export default function AlmacenPage() {
   }
 
   return (
-    <div className="space-y-4 p-3 sm:space-y-6 sm:p-4 md:p-0 md:space-y-6">
+    <div className={createDialogOnly ? "hidden" : "space-y-4 p-3 sm:space-y-6 sm:p-4 md:p-0 md:space-y-6"}>
       <div className="grid gap-3 grid-cols-2 sm:grid-cols-2 xl:grid-cols-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">

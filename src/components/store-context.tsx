@@ -205,7 +205,7 @@ export interface Purchase {
   itbis?: number
   total: number
   paymentType: "contado" | "credito"
-  paymentMethod?: "cash" | "card" | "transfer"
+  paymentMethod?: "cash" | "card" | "transfer" | "other"
   amountPaid: number
   dueDate?: string
   creditDays?: number
@@ -973,7 +973,7 @@ const INITIAL_EXPENSES: Expense[] = []
 
 interface StoreContextType {
   products: Product[]
-  searchProducts: (search: string) => Promise<Product[]>
+  searchProducts: (search: string, source?: InventorySourceTable) => Promise<Product[]>
   loadMoreProducts: (source?: "products" | "armacen") => Promise<number>
   sales: Sale[]
   loadMoreSales: () => Promise<number>
@@ -1007,7 +1007,7 @@ interface StoreContextType {
   updateCartItemQuantity: (cartId: string, quantity: number) => void
   updateCartItemPrice: (cartId: string, customPrice: number) => void
   clearCart: () => void
-  addSupplier: (supplier: Omit<Supplier, "id">) => Promise<void>
+  addSupplier: (supplier: Omit<Supplier, "id">) => Promise<Supplier>
   updateSupplier: (id: string, supplier: Partial<Supplier>) => Promise<void>
   deleteSupplier: (id: string) => Promise<void>
   addCustomer: (customer: Omit<Customer, "id">) => Promise<string | undefined>
@@ -1672,50 +1672,44 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return loadedCount
   }, [currentUser, isSalesRoute, isPagedInventoryRoute, isTableMissing, withTenantFilter])
 
-  const searchProducts = useCallback(async (search: string) => {
+  const searchProducts = useCallback(async (search: string, source?: InventorySourceTable) => {
     const normalizedSearch = search.trim()
-    if (!currentUser || !normalizedSearch) return []
+    if (!currentUser || (!normalizedSearch && !source)) return []
 
     const supabase = createClient()
     const pattern = `%${normalizedSearch.replace(/[%_]/g, "\\$&")}%`
-    const productNameQuery = withTenantFilter(
-      supabase.from("products").select("*").ilike("name", pattern),
-    )
-    const productSkuQuery = withTenantFilter(
-      supabase.from("products").select("*").ilike("sku", pattern),
-    )
-    const armacenNameQuery = !isTableMissing("armacen")
-      ? withTenantFilter(supabase.from("armacen").select("*").ilike("name", pattern))
-      : null
-    const armacenSkuQuery = !isTableMissing("armacen")
-      ? withTenantFilter(supabase.from("armacen").select("*").ilike("sku", pattern))
-      : null
-
-    const [productNameResult, productSkuResult, armacenNameResult, armacenSkuResult] = await Promise.all([
-      productNameQuery,
-      productSkuQuery,
-      armacenNameQuery,
-      armacenSkuQuery,
-    ])
-    if (productNameResult.error) throw productNameResult.error
-    if (productSkuResult.error) throw productSkuResult.error
-    if (armacenNameResult?.error && !isMissingTableError(armacenNameResult.error)) throw armacenNameResult.error
-    if (armacenSkuResult?.error && !isMissingTableError(armacenSkuResult.error)) throw armacenSkuResult.error
 
     const mergeRowsById = (rows: any[]) => {
       const rowsById = new Map<string, any>()
       rows.forEach((row) => rowsById.set(String(row.id), row))
       return Array.from(rowsById.values())
     }
-    const foundProducts = mergeRowsById([
-      ...(productNameResult.data || []),
-      ...(productSkuResult.data || []),
-    ]).map((row: any) => mapProductFromDB(row, "products"))
-    const foundAlmacen = mergeRowsById([
-      ...(armacenNameResult?.data || []),
-      ...(armacenSkuResult?.data || []),
-    ]).map((row: any) => mapProductFromDB(row, "armacen"))
-    const found = mergeInventoryProducts(foundProducts, foundAlmacen)
+    const searchTable = async (table: InventorySourceTable) => {
+      if (table === "armacen" && isTableMissing("armacen")) return []
+
+      const [nameResult, skuResult] = await Promise.all([
+        withTenantFilter(supabase.from(table).select("*").ilike("name", pattern)),
+        withTenantFilter(supabase.from(table).select("*").ilike("sku", pattern)),
+      ])
+      const error = nameResult.error || skuResult.error
+      if (error) {
+        if (table === "armacen" && isMissingTableError(error)) {
+          markMissingTable("armacen")
+          return []
+        }
+        throw error
+      }
+
+      return mergeRowsById([...(nameResult.data || []), ...(skuResult.data || [])])
+        .map((row: any) => mapProductFromDB(row, table))
+    }
+
+    const found = source
+      ? await searchTable(source)
+      : mergeInventoryProducts(
+          await searchTable("products"),
+          await searchTable("armacen"),
+        )
 
     setProducts((current) => {
       const byId = new Map(current.map((product) => [product.id, product]))
@@ -1723,7 +1717,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return Array.from(byId.values())
     })
     return found
-  }, [currentUser, isTableMissing, withTenantFilter])
+  }, [currentUser, isTableMissing, markMissingTable, withTenantFilter])
 
   const fetchRepairs = useCallback(async () => {
     try {
@@ -4120,7 +4114,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const addSupplier = async (supplier: Omit<Supplier, "id">) => {
     if (!canCurrentUserPerform("canAdd")) {
       notifyAddPermissionDenied("proveedores")
-      return
+      throw new Error("Sin permiso para agregar proveedores.")
     }
 
     const tempId = generateUUID()
@@ -4162,13 +4156,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       console.error("Error adding supplier:", error)
       // Rollback
       setSuppliers((prev) => prev.filter((s) => s.id !== tempId))
-      return
+      throw error
     }
 
     if (data) {
       markPendingLocalWrite(data.id)
       setSuppliers((prev) => prev.map((s) => (s.id === tempId ? mapSupplierFromDB(data) : s)))
+      return mapSupplierFromDB(data)
     }
+
+    return newSupplier
   }
 
   const updateSupplier = async (id: string, updatedSupplier: Partial<Supplier>) => {
@@ -5083,10 +5080,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           previous_debt: item.previousDebt,
           remaining_debt: item.remainingDebt,
           note: item.note,
-          attachment_url: item.attachmentUrl,
+          ...(item.attachmentUrl ? { attachment_url: item.attachmentUrl } : {}),
         })),
       )
-      if (paymentError) throw paymentError
+      if (paymentError) {
+        const errorMessage =
+          typeof paymentError === "object" &&
+          paymentError !== null &&
+          "message" in paymentError &&
+          typeof paymentError.message === "string"
+            ? paymentError.message
+            : ""
+        if (errorMessage.includes("attachment_url")) {
+          throw new Error(
+            "La base de datos no tiene la columna para guardar comprobantes. Aplica la migración 061-create-purchase-attachments.sql y vuelve a intentarlo.",
+          )
+        }
+        throw paymentError
+      }
 
       for (const update of purchaseUpdates) {
         const { error } = await withTenantFilter(

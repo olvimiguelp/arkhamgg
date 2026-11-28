@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback, useMemo } from "react"
+import { useLocation, useNavigate } from "react-router-dom"
 import {
   Search,
   Filter,
@@ -58,6 +59,7 @@ import { getTenantBranding } from "@/lib/tenant-branding"
 import { getPublicCatalogUrl } from "@/lib/public-catalog-url"
 import { getOrCreatePublicCatalogShare } from "@/lib/public-catalog-share"
 import { useHideOutOfStock } from "@/hooks/use-hide-out-of-stock"
+import type { ProductDraft } from "@/lib/product-draft"
 
 // Reusing the Product interface and Store logic since it's the same data source
 // In a real app, this might be a distinct view or filter of the inventory
@@ -127,12 +129,24 @@ const normalizeProductSku = (value: string) => {
   return compact.toLocaleLowerCase()
 }
 
-export default function ProductsPage() {
+type ProductsPageProps = {
+  createDialogOnly?: boolean
+  onCreateDialogClose?: () => void
+  onCreateProductDraft?: (draft: ProductDraft) => void
+}
+
+export default function ProductsPage({
+  createDialogOnly = false,
+  onCreateDialogClose,
+  onCreateProductDraft,
+}: ProductsPageProps = {}) {
+  const location = useLocation()
+  const navigate = useNavigate()
   const { hideOutOfStock, toggleHideOutOfStock } = useHideOutOfStock()
   const { products, suppliers, addProduct, updateProduct, deleteProduct, setOnDialogOpen, employees, currentUser, sales } = useStore()
   const { toast } = useToast()
   const [searchTerm, setSearchTerm] = useState("")
-  const [isDialogOpen, setIsDialogOpen] = useState(false)
+  const [isDialogOpen, setIsDialogOpen] = useState(createDialogOnly)
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false)
   const [isCatalogDialogOpen, setIsCatalogDialogOpen] = useState(false)
   const [isPublicCatalogDialogOpen, setIsPublicCatalogDialogOpen] = useState(false)
@@ -165,6 +179,10 @@ export default function ProductsPage() {
   const [filterSupplier, setFilterSupplier] = useState<string>("all")
   const [filterStockStatus, setFilterStockStatus] = useState<string>("all")
   const [visibleProductLimit, setVisibleProductLimit] = useState(100)
+
+  useEffect(() => {
+    if (createDialogOnly && !isDialogOpen) onCreateDialogClose?.()
+  }, [createDialogOnly, isDialogOpen, onCreateDialogClose])
 
   useEffect(() => {
     setVisibleProductLimit(100)
@@ -379,11 +397,21 @@ export default function ProductsPage() {
 
   // Set the global dialog trigger to this page's add function when this page is active
   useEffect(() => {
+    if (createDialogOnly) return
     setOnDialogOpen(openDialog)
     return () => setOnDialogOpen(() => { })
-  }, [setOnDialogOpen, openDialog])
+  }, [createDialogOnly, setOnDialogOpen, openDialog])
 
   useEffect(() => {
+    if (createDialogOnly) return
+    if ((location.state as { openCreate?: boolean } | null)?.openCreate) {
+      openDialog()
+      navigate(location.pathname, { replace: true, state: null })
+    }
+  }, [createDialogOnly, location.pathname, location.state, navigate, openDialog])
+
+  useEffect(() => {
+    if (createDialogOnly) return
     let cancelled = false
 
     const loadTenantBusinessName = async () => {
@@ -404,7 +432,7 @@ export default function ProductsPage() {
     return () => {
       cancelled = true
     }
-  }, [currentUser?.adminId, currentUser?.ownerAdminId])
+  }, [currentUser?.adminId, currentUser?.ownerAdminId, createDialogOnly])
 
   const activeFilterCount = [filterCategory, filterSupplier, filterStockStatus].filter(f => f !== "all").length
 
@@ -584,6 +612,7 @@ export default function ProductsPage() {
   }, [staffId, staffPassword])
 
   useEffect(() => {
+    if (createDialogOnly) return
     setManagedCategories([])
     if (!categoryOwnerId || !staffPassword) return
     let active = true
@@ -607,7 +636,7 @@ export default function ProductsPage() {
     }
     void loadCategories()
     return () => { active = false }
-  }, [categoryOwnerId, staffPassword, syncCategories, canAddProducts, toast])
+  }, [categoryOwnerId, staffPassword, syncCategories, canAddProducts, toast, createDialogOnly])
 
   async function saveCategoryChanges(addNames: string[], removeName?: string) {
     setCategoryBusy(true)
@@ -695,6 +724,33 @@ export default function ProductsPage() {
     })
     if (duplicate) {
       toast({ title: "ID duplicada", description: `No se creó el producto porque "${sku}" ya pertenece a "${duplicate.name}". Cada producto debe tener una ID única.`, variant: "destructive" })
+      return
+    }
+
+    if (createDialogOnly) {
+      if (!onCreateProductDraft) {
+        toast({ title: "No se pudo agregar", description: "No está disponible la lista de compra.", variant: "destructive" })
+        return
+      }
+
+      onCreateProductDraft({
+        sourceTable: "products",
+        sku,
+        name,
+        category,
+        buyPrice,
+        wholesalePrice,
+        sellPrice,
+        minimumSellPrice,
+        stock,
+        minStock,
+        supplier: formData.supplier,
+        capacity: formData.capacity.trim() || undefined,
+        imei: formData.imei.trim() || undefined,
+        imageFile: imageFile || undefined,
+      })
+      resetForm()
+      setIsDialogOpen(false)
       return
     }
 
@@ -1181,7 +1237,7 @@ export default function ProductsPage() {
   });
 
   return (
-    <div className="space-y-4 p-3 sm:space-y-6 sm:p-4 md:p-0 md:space-y-6">
+    <div className={createDialogOnly ? "hidden" : "space-y-4 p-3 sm:space-y-6 sm:p-4 md:p-0 md:space-y-6"}>
       <div className="grid gap-3 grid-cols-2 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">

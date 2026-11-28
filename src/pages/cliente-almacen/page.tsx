@@ -351,7 +351,7 @@ const mapCartItems = (value: unknown): CartItem[] => {
       sourceTable: resolvedSource?.sourceTable ?? "products",
       sourceId: resolvedSource?.sourceId ?? String(row.id ?? row.productId ?? `item-${index}`),
       sku: String(row.sku ?? ""),
-      name: String(row.name ?? row.productName ?? "Producto"),
+      name: String(row.name ?? row.productName ?? row.description ?? row.product_description ?? "Producto"),
       category: String(row.category ?? ""),
       boxNumber: row.boxNumber ? String(row.boxNumber) : undefined,
       stock: parseAmount(row.stock),
@@ -3022,8 +3022,7 @@ export default function CustomersPage() {
                     <TableHeader>
                       <TableRow>
                         <TableHead>Fecha</TableHead>
-                        <TableHead>Factura</TableHead>
-                        <TableHead>Items</TableHead>
+                        <TableHead>Descripción del producto</TableHead>
                         <TableHead>Total Venta</TableHead>
                         <TableHead className="min-w-[140px]">Pagado</TableHead>
                         <TableHead>Pendiente</TableHead>
@@ -3036,8 +3035,18 @@ export default function CustomersPage() {
                         .map((sale) => (
                           <TableRow key={sale.id}>
                             <TableCell>{new Date(sale.date).toLocaleDateString()}</TableCell>
-                            <TableCell className="font-medium">{sale.invoiceNumber || sale.id}</TableCell>
-                            <TableCell>{sale.items.length} productos</TableCell>
+                            <TableCell>
+                              <div className="space-y-1">
+                                {sale.items.map((item) => (
+                                  <div key={item.cartId}>
+                                    {item.name || "Producto sin descripción"}
+                                    {item.quantity > 1 && (
+                                      <span className="text-muted-foreground"> × {item.quantity}</span>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </TableCell>
                             <TableCell>${sale.total.toLocaleString()}</TableCell>
                             <TableCell>
                               <Pagado sale={sale} />
@@ -3182,7 +3191,7 @@ export default function CustomersPage() {
       <Dialog open={!!selectedSaleDetail} onOpenChange={(open) => !open && setSelectedSaleDetail(null)}>
         <DialogContent className="max-w-[95vw] sm:max-w-[600px] max-h-[calc(100vh-2rem)] overflow-y-auto overflow-x-hidden">
           <DialogHeader>
-            <DialogTitle>Productos de Factura - ID: {selectedSaleDetail?.invoiceNumber || selectedSaleDetail?.id}</DialogTitle>
+            <DialogTitle>Descripción de productos</DialogTitle>
             <DialogDescription>
               Fecha: {selectedSaleDetail ? new Date(selectedSaleDetail.date).toLocaleDateString("es-ES") : ""} - Método:{" "}
               {selectedSaleDetail?.paymentMethod === "cash"
