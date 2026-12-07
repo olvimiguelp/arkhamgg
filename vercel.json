@@ -3,7 +3,7 @@
   "buildCommand": "npm run build:vercel",
   "outputDirectory": "dist",
   "redirects": [
-    { "source": "/catalogo-publico", "destination": "https://catalogo049.vercel.app/", "permanent": false }
+    { "source": "/catalogo-publico", "destination": "https://catalogo-publico-2.vercel.app/", "permanent": false }
   ],
   "rewrites": [
     { "source": "/(.*)", "destination": "/index.html" }

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { createClient } from "@/lib/supabase/client"
-import { PUBLIC_CATALOG_URL } from "@/lib/public-catalog-url"
+import { getPublicCatalogUrl } from "@/lib/public-catalog-url"
 
 const kinds = ["normal", "wholesale", "warehouse"] as const
 type Kind = (typeof kinds)[number]
@@ -58,12 +58,13 @@ function CategoryChoices({
 export function CatalogPublication({ isAdmin, ownerId, credentials, warehouse, products, customerId }: Props) {
   const [tab, setTab] = useState<"customer" | "home">(customerId ? "home" : "customer")
   const [scopes, setScopes] = useState(initialScopes)
+  const [links, setLinks] = useState<{kind: Kind; token: string}[]>([])
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState("")
   const options = (k: Kind) => (k === "warehouse" ? warehouse : products)
   useEffect(() => {
-    if (tab !== "home") return
+    setLinks([])
     let current = true
     setLoaded(false)
     void (async () => {
@@ -78,6 +79,7 @@ export function CatalogPublication({ isAdmin, ownerId, credentials, warehouse, p
           next[row.kind] = { mode: row.categories.length ? "selected" : "all", categories: row.categories }
         }
         if (current) {
+          if (!customerId) setLinks((data ?? []).filter((row: {token?: string}) => row.token))
           setScopes(next)
           setLoaded(true)
         }
@@ -148,7 +150,8 @@ export function CatalogPublication({ isAdmin, ownerId, credentials, warehouse, p
               onChange={(e) => {
                 const next = initialScopes()
                 if (e.target.checked) for (const k of kinds) next[k].mode = "all"
-                setScopes(next)
+                if (!customerId) setLinks((data ?? []).filter((row: {token?: string}) => row.token))
+          setScopes(next)
               }}
             />{" "}
             Mostrar todos los catálogos y categorías
@@ -181,11 +184,17 @@ export function CatalogPublication({ isAdmin, ownerId, credentials, warehouse, p
         </>
       )}
       {tab === "customer" ? <>
-        <label>Dirección para todos los clientes<Input readOnly value={PUBLIC_CATALOG_URL} onFocus={e => e.target.select()} /></label>
-        <Button onClick={async () => {
-          try { await navigator.clipboard.writeText(PUBLIC_CATALOG_URL); setMessage("Dirección copiada.") }
-          catch { setMessage("Selecciona la dirección para copiarla.") }
-        }}>Copiar dirección</Button>
+        {!links.length && !message && <p>{loaded ? "Publica una sección en Portada pública para obtener su enlace." : "Cargando enlaces…"}</p>}
+        {links.map(({kind, token}) => {
+          const url = getPublicCatalogUrl(token)
+          return <div key={token} className="grid gap-2">
+            <label>{labels[kind]}<Input readOnly value={url} onFocus={e => e.target.select()} /></label>
+            <Button onClick={async () => {
+              try { await navigator.clipboard.writeText(url); setMessage("Dirección copiada.") }
+              catch { setMessage("Selecciona la dirección para copiarla.") }
+            }}>Copiar enlace de {labels[kind]}</Button>
+          </div>
+        })}
       </> : <Button disabled={unavailable || busy} onClick={() => void submit()}>
         {customerId ? "Guardar acceso del cliente" : "Guardar portada"}
       </Button>}
