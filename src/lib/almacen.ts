@@ -279,3 +279,14 @@ export const formatAlmacenSaleItemName = ({
 
   return normalizedName
 }
+
+export function warehouseOptions(names: (string | null | undefined)[]) {
+  const options = new Map<string, string>()
+  for (const name of names) {
+    const key = getAlmacenCategoryFilterValue(name)
+    if (key && name && !options.has(key)) options.set(key, getAlmacenCategoryLabel(name.trim()))
+  }
+  for (const option of ALMACEN_CATEGORY_OPTIONS) options.set(option.value, option.label)
+  return Array.from(options, ([value, label]) => ({ value, label }))
+    .sort((a, b) => a.label.localeCompare(b.label, "es"))
+}

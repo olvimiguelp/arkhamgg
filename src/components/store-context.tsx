@@ -22,6 +22,7 @@ import {
   type SaleItemSource,
 } from "@/lib/transaction-classification"
 import { createClient } from "@/lib/supabase/client"
+import { tenantCanAccessAlmacen } from "@/lib/tenant-permissions"
 import { fetchAllRows } from "@/lib/fetch-all-rows"
 import {
   isNetworkError,
@@ -973,6 +974,8 @@ const INITIAL_EXPENSES: Expense[] = []
 
 interface StoreContextType {
   products: Product[]
+  warehouseNames:string[]
+  scanInventory:(table:InventoryTableName,signal:AbortSignal)=>Promise<void>
   searchProducts: (search: string, source?: InventorySourceTable) => Promise<Product[]>
   loadMoreProducts: (source?: "products" | "armacen") => Promise<number>
   sales: Sale[]
@@ -1571,6 +1574,40 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, [currentUser?.id, isTableMissing, markMissingTable, withTenantFilter])
 
+  const [warehouseNames,setWarehouseNames]=useState<string[]>([])
+  const warehouseAccess = tenantCanAccessAlmacen(currentUser, employees)
+  const password=employees.find(e=>e.id===currentUser?.id)?.password
+  useEffect(()=>{
+    let active=true
+    setWarehouseNames([])
+    if(!currentUser || !warehouseAccess || !(isSalesRoute || isPagedInventoryRoute)) return
+    const db=createClient()
+    const append=(names:string[])=>{if(active)setWarehouseNames(old=>Array.from(new Set([...old,...names.filter(Boolean)])))}
+    void fetchAllRows<{category:string}>((a,b)=>withTenantFilter(db.from("armacen").select("category")).order("id").range(a,b))
+      .then(({data,error})=>error?console.warn(error):append((data||[]).map(r=>r.category)))
+    if(password && currentUser.role==="admin") void db.rpc("manage_catalog_categories",{
+      actor_id:currentUser.id,actor_password:password,catalog_source:"armacen",add_names:[],remove_name:null
+    }).then(({data,error})=>error?console.warn(error):append(data||[]))
+    return ()=>{active=false}
+  },[currentUser?.id,currentUser?.role,warehouseAccess,password,isSalesRoute,isPagedInventoryRoute,withTenantFilter])
+
+  const scanInventory=useCallback(async(table:InventoryTableName,signal:AbortSignal)=>{
+    const db=createClient()
+    let offset=0
+    while(!signal.aborted){
+      const {data,error}=await withTenantFilter(db.from(table).select("*")).order("id").range(offset,offset+199).abortSignal(signal)
+      if(signal.aborted)return
+      if(error)throw error
+      if(!data?.length)return
+      offset+=data.length
+      const page:Product[]=data.map((row:any)=>mapProductFromDB(row,table))
+      setProducts(old=>{
+        const ids=new Set(old.map(p=>p.id))
+        return signal.aborted?old:old.concat(page.filter(p=>!ids.has(p.id)))
+      })
+    }
+  },[withTenantFilter])
+
   const fetchProducts = useCallback(async () => {
     try {
       if (!currentUser) {
@@ -1667,7 +1704,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const loadedCount = newProducts.length + newAlmacenProducts.length
 
     if (loadedCount > 0) {
-      setProducts((current) => [...current, ...mergeInventoryProducts(newProducts, newAlmacenProducts)])
+      setProducts((current) => current.concat(mergeInventoryProducts(newProducts,newAlmacenProducts).filter(p=>!current.some(old=>old.id===p.id))))
     }
     return loadedCount
   }, [currentUser, isSalesRoute, isPagedInventoryRoute, isTableMissing, withTenantFilter])
@@ -1688,8 +1725,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (table === "armacen" && isTableMissing("armacen")) return []
 
       const [nameResult, skuResult] = await Promise.all([
-        withTenantFilter(supabase.from(table).select("*").ilike("name", pattern)),
-        withTenantFilter(supabase.from(table).select("*").ilike("sku", pattern)),
+        fetchAllRows<any>((a,b)=>withTenantFilter(supabase.from(table).select("*").ilike("name", pattern)).order("id").range(a,b)),
+        fetchAllRows<any>((a,b)=>withTenantFilter(supabase.from(table).select("*").ilike("sku", pattern)).order("id").range(a,b)),
       ])
       const error = nameResult.error || skuResult.error
       if (error) {
@@ -6498,7 +6535,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       value={{
         products,
         searchProducts,
-        loadMoreProducts,
+        warehouseNames, scanInventory, loadMoreProducts,
         sales,
         loadMoreSales,
         loadMorePayments,

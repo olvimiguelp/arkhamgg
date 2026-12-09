@@ -47,7 +47,7 @@ import {
   buildAlmacenInternalSku,
   compareAlmacenBoxNumbers,
   formatAlmacenSku,
-  getAlmacenCategoryFilterValue,
+  warehouseOptions, getAlmacenCategoryFilterValue,
   getAlmacenCategoryLabel,
   getAlmacenCategoryRangeLabel,
   isAlmacenCategory,
@@ -166,7 +166,7 @@ export default function AlmacenPage({
   const location = useLocation()
   const navigate = useNavigate()
   const { hideOutOfStock, toggleHideOutOfStock } = useHideOutOfStock()
-  const { products, sales, suppliers, addProduct, updateProduct, deleteProduct, loadMoreProducts, setOnDialogOpen, employees, currentUser } = useStore()
+  const { products, sales, suppliers, addProduct, updateProduct, deleteProduct, warehouseNames, scanInventory, loadMoreProducts, setOnDialogOpen, employees, currentUser } = useStore()
   const { toast } = useToast()
 
   const [searchTerm, setSearchTerm] = useState("")
@@ -193,6 +193,13 @@ export default function AlmacenPage({
     total: number
     processed: number
   } | null>(null)
+  const scanSource=searchTerm.trim() || filterCategory !== "all" ? "armacen" : null
+  useEffect(()=>{
+    if(!scanSource)return
+    const controller=new AbortController()
+    const timer=setTimeout(()=>void scanInventory(scanSource,controller.signal).catch(console.warn),250)
+    return ()=>{clearTimeout(timer);controller.abort()}
+  },[scanSource,scanInventory,currentUser?.id])
   const deferredSearchTerm = useDeferredValue(searchTerm)
 
   const employeePermissions = employees.find((employee) => employee.email === currentUser?.email)?.permissions
@@ -351,28 +358,15 @@ export default function AlmacenPage({
     () => getAlmacenCategoryRangeLabel(resolvedFormCategoryForSku),
     [resolvedFormCategoryForSku],
   )
-  const filterCategoryOptions = useMemo(() => {
-    const optionsMap = new Map<string, string>()
-
-    ALMACEN_CATEGORY_OPTIONS.forEach((option) => {
-      optionsMap.set(option.value, option.label)
-    })
-
-    almacenProducts.forEach((product) => {
-      const value = getAlmacenCategoryFilterValue(product.category)
-      if (!value) return
-      optionsMap.set(value, getAlmacenCategoryLabel(product.category))
-    })
-
-    return Array.from(optionsMap.entries())
-      .map(([value, label]) => ({ value, label }))
-      .sort((left, right) => left.label.localeCompare(right.label, undefined, { sensitivity: "base" }))
-  }, [almacenProducts])
+  const filterCategoryOptions = useMemo(
+    () => warehouseOptions([...warehouseNames, ...almacenProducts.map(p => p.category)]),
+    [warehouseNames, almacenProducts],
+  )
 
   const savedCustomCategoryOptions = useMemo(() => {
     const optionsMap = new Map<string, { value: string; label: string }>()
 
-    almacenProducts.forEach((product) => {
+    ;[...almacenProducts,...warehouseNames.map(category=>({category}))].forEach((product) => {
       const rawCategory = (product.category || "").trim()
       if (!rawCategory) return
       if (normalizeAlmacenCategory(rawCategory)) return
@@ -390,7 +384,7 @@ export default function AlmacenPage({
 
     return Array.from(optionsMap.values())
       .sort((left, right) => left.label.localeCompare(right.label, undefined, { sensitivity: "base" }))
-  }, [almacenProducts])
+  }, [almacenProducts,warehouseNames])
 
   const formCategoryOptions = useMemo(() => {
     const options = [...ALMACEN_CATEGORY_OPTIONS, ...savedCustomCategoryOptions]

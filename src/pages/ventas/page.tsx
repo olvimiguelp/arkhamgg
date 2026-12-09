@@ -23,7 +23,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import {
   formatAlmacenSku,
-  getAlmacenCategoryFilterValue,
+  warehouseOptions, getAlmacenCategoryFilterValue,
   getAlmacenCategoryLabel,
   isAlmacenCategory,
   normalizeAlmacenBoxNumber,
@@ -151,7 +151,7 @@ export default function SalesPage() {
   const isWholesalePage = location.pathname.startsWith("/ventas-por-mayor")
   const {
     products,
-    searchProducts,
+    warehouseNames, scanInventory,
     loadMoreProducts,
     sales,
     addSale,
@@ -227,18 +227,14 @@ export default function SalesPage() {
   const [currentInvoice, setCurrentInvoice] = useState<Sale | null>(null)
   const [editingQueuedSale, setEditingQueuedSale] = useState<Sale | null>(null)
 
-  useEffect(() => {
-    const query = searchTerm.trim()
-    if (!query) return
+  const scanSource=showAlmacenProductsOnly && canSeeAlmacen ? (searchTerm.trim() || almacenCategoryFilter !== "all" || almacenBoxFilter !== "all" ? "armacen" : null) : searchTerm.trim() ? "products" : null
+  useEffect(()=>{
+    if(!scanSource)return
+    const controller=new AbortController()
+    const timer=setTimeout(()=>void scanInventory(scanSource,controller.signal).catch(console.warn),250)
+    return ()=>{clearTimeout(timer);controller.abort()}
+  },[scanSource,scanInventory,currentUser?.id])
 
-    const timeout = window.setTimeout(() => {
-      void searchProducts(query).catch((error) => {
-        console.warn("No se pudieron buscar productos:", error)
-      })
-    }, 350)
-
-    return () => window.clearTimeout(timeout)
-  }, [searchProducts, searchTerm])
 
   useEffect(() => {
     const navigationState = location.state as { returnedInvoice?: Sale } | null
@@ -1342,20 +1338,10 @@ export default function SalesPage() {
     return products.filter((product) => !isAlmacenInventoryProduct(product))
   }, [isAlmacenInventoryProduct, products, showAlmacenProductsOnly])
 
-  const almacenCategoryOptions = useMemo(() => {
-    const map = new Map<string, string>()
-
-    products.forEach((product) => {
-      if (!isAlmacenInventoryProduct(product)) return
-      const value = getAlmacenCategoryFilterValue(product.category)
-      if (!value) return
-      map.set(value, getAlmacenCategoryLabel(product.category))
-    })
-
-    return Array.from(map.entries())
-      .map(([value, label]) => ({ value, label }))
-      .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }))
-  }, [isAlmacenInventoryProduct, products])
+  const almacenCategoryOptions = useMemo(
+    () => warehouseOptions([...warehouseNames, ...products.filter(isAlmacenInventoryProduct).map(p => p.category)]),
+    [warehouseNames, products, isAlmacenInventoryProduct],
+  )
 
   const almacenBoxOptions = useMemo(() => {
     const boxes = new Set<string>()

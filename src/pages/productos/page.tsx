@@ -657,7 +657,7 @@ export default function ProductsPage({
     if (formData.category && !uniqueCategories.includes(formData.category)) {
       uniqueCategories.unshift(formData.category)
     }
-    return uniqueCategories
+    return Array.from(new Map(uniqueCategories.map(n=>[n.trim().toLowerCase(),n.trim()])).values()).filter(Boolean).sort((a,b)=>a.localeCompare(b,"es"))
   }, [catalogProducts, formData.category, managedCategories])
 
   const normalizedSearchTerm = searchTerm.trim().toLowerCase()
@@ -669,7 +669,7 @@ export default function ProductsPage({
         product.sku.toLowerCase().includes(normalizedSearchTerm) ||
         product.imei?.toLowerCase().includes(normalizedSearchTerm),
     )
-    .filter((product) => filterCategory === "all" || product.category === filterCategory)
+    .filter((product) => filterCategory === "all" || product.category?.trim().toLowerCase() === filterCategory.toLowerCase())
     .filter((product) => filterSupplier === "all" || product.supplier === filterSupplier)
     .filter((product) => {
       if (filterStockStatus === "all") return true
